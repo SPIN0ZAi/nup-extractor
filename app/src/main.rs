@@ -31,10 +31,22 @@ fn show_error_box(title: &str, msg: &str) {
     }
 }
 
+fn simplify_windows_path_str(s: &str) -> String {
+    if let Some(rest) = s
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| s.strip_prefix(r"\\?\unc\"))
+    {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s.to_string()
+    }
+}
+
 fn normalize_clean_path(raw: &str) -> String {
     let abs = std::fs::canonicalize(raw).unwrap_or_else(|_| PathBuf::from(raw));
-    let s = abs.to_string_lossy().into_owned();
-    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+    simplify_windows_path_str(&abs.to_string_lossy())
 }
 
 fn is_nup_extension(raw: &str) -> bool {
@@ -54,8 +66,7 @@ fn derive_stem_extract_dir(target: &str) -> String {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "nup".to_string());
     let dest_pb = base.join(format!("{stem}_extracted"));
-    let dest_s = dest_pb.to_string_lossy().into_owned();
-    dest_s.strip_prefix(r"\\?\").unwrap_or(&dest_s).to_string()
+    simplify_windows_path_str(&dest_pb.to_string_lossy())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -358,8 +369,7 @@ fn main() {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "game".to_string());
             let out_pb = base.join(format!("{name}.nup"));
-            let out_s = out_pb.to_string_lossy().into_owned();
-            let out = out_s.strip_prefix(r"\\?\").unwrap_or(&out_s).to_string();
+            let out = simplify_windows_path_str(&out_pb.to_string_lossy());
             let opt = PackOptions {
                 source_directory: source_dir.clone(),
                 output_file_path: out,
@@ -511,6 +521,57 @@ mod tests {
                     r"C:\Games\dlc.nup".to_string(),
                 ],
             }
+        );
+    }
+
+    #[test]
+    fn simplify_windows_path_handles_local_unc_extended_spaces_and_unicode() {
+        // 1. Local drive path
+        assert_eq!(
+            simplify_windows_path_str(r"C:\folder\file.nup"),
+            r"C:\folder\file.nup"
+        );
+        // 2. Mapped network drive (non-canonicalized fallback)
+        assert_eq!(
+            simplify_windows_path_str(r"Z:\SWITCH2\game.nup"),
+            r"Z:\SWITCH2\game.nup"
+        );
+        // 3. Standard UNC path
+        assert_eq!(
+            simplify_windows_path_str(r"\\server\share\folder\file.nup"),
+            r"\\server\share\folder\file.nup"
+        );
+        // 4. Extended-length local path
+        assert_eq!(
+            simplify_windows_path_str(r"\\?\C:\folder\file.nup"),
+            r"C:\folder\file.nup"
+        );
+        // 5. Extended UNC path (from std::fs::canonicalize on mapped drive or UNC)
+        assert_eq!(
+            simplify_windows_path_str(r"\\?\UNC\10.10.10.1\SHR0\SWITCH2\game.nup"),
+            r"\\10.10.10.1\SHR0\SWITCH2\game.nup"
+        );
+        assert_eq!(
+            simplify_windows_path_str(r"\\?\unc\server\share\game.nup"),
+            r"\\server\share\game.nup"
+        );
+        // 6. Paths with spaces
+        assert_eq!(
+            simplify_windows_path_str(r"\\?\UNC\10.10.10.1\My Share\Switch Games\my game.nup"),
+            r"\\10.10.10.1\My Share\Switch Games\my game.nup"
+        );
+        // 7. Paths with Unicode characters
+        assert_eq!(
+            simplify_windows_path_str(r"\\?\UNC\server\share\日本語\café game.nup"),
+            r"\\server\share\日本語\café game.nup"
+        );
+    }
+
+    #[test]
+    fn derive_stem_extract_dir_preserves_unc_root() {
+        assert_eq!(
+            derive_stem_extract_dir(r"\\?\UNC\10.10.10.1\SHR0\SWITCH2\game.nup"),
+            r"\\10.10.10.1\SHR0\SWITCH2\game_extracted"
         );
     }
 }
