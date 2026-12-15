@@ -399,11 +399,21 @@ where
                 }
                 let mut dest = File::create(&out_path).map_err(|e| e.to_string())?;
                 std::io::copy(&mut entry, &mut dest).map_err(|e| e.to_string())?;
-                if out_path
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(0o755));
+                }
+                let is_exe = out_path
                     .extension()
                     .and_then(|e| e.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
-                {
+                    .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+                let is_unix_bin = !cfg!(windows)
+                    && out_path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.eq_ignore_ascii_case("NUP_Extractor"));
+                if is_exe || is_unix_bin {
                     found_exes.push(out_path);
                 }
             }

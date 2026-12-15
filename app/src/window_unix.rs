@@ -1,8 +1,9 @@
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use nup_host_logic::OrbSettingsStore;
-use serde_json::json;
+use nup_host_logic::{OrbSettingsStore, ScreenEdge};
+use serde_json::{Value, json};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
@@ -11,12 +12,16 @@ use wry::http::{Response, StatusCode};
 use wry::{DragDropEvent, WebViewBuilder};
 
 use crate::assets;
-use crate::backdrop;
-use crate::ipc::{IpcRouter, IpcSink, WindowCommand, run_extract_single_file_worker};
+use crate::backdrop::{self, SystemAppearanceState};
+use crate::ipc::{
+    IpcRouter, IpcSink, WindowCommand, apply_orb_settings_update, build_orb_settings_reply,
+    run_extract_single_file_worker,
+};
 
 #[derive(Debug)]
 enum UserEvent {
     SendJson(String),
+    WebMessage(String),
     WindowCmd(WindowCommand),
 }
 
@@ -25,11 +30,13 @@ struct WebViewSink {
 }
 
 impl IpcSink for WebViewSink {
-    fn send_json(&self, json: String) {
-        let _ = self.proxy.send_event(UserEvent::SendJson(json));
+    fn send_json(&self, value: Value) {
+        let _ = self
+            .proxy
+            .send_event(UserEvent::SendJson(value.to_string()));
     }
 
-    fn send_window_command(&self, cmd: WindowCommand) {
+    fn dispatch_window(&self, cmd: WindowCommand) {
         let _ = self.proxy.send_event(UserEvent::WindowCmd(cmd));
     }
 }
@@ -68,6 +75,16 @@ const IPC_SHIM_SCRIPT: &str = r#"
 })();
 "#;
 
+fn push_system_appearance(sink: &Arc<dyn IpcSink>, appearance: SystemAppearanceState, theme: &str) {
+    sink.send_json(json!({
+        "type": "system_appearance",
+        "reducedMotion": appearance.reduced_motion,
+        "highContrast": appearance.high_contrast,
+        "transparencyEnabled": appearance.transparency_enabled,
+        "theme": theme
+    }));
+}
+
 pub fn run_app(
     initial_file_path: Option<String>,
     auto_extract_files: Vec<String>,
@@ -76,8 +93,7 @@ pub fn run_app(
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    let settings_store = OrbSettingsStore::default();
-    let _settings = settings_store.load();
+    let mut settings = OrbSettingsStore::load(None);
     let appearance = backdrop::query_system_appearance();
 
     let window = WindowBuilder::new()
@@ -90,10 +106,14 @@ pub fn run_app(
     let sink: Arc<dyn IpcSink> = Arc::new(WebViewSink {
         proxy: proxy.clone(),
     });
-    let router = Arc::new(IpcRouter::new(Arc::clone(&sink), appearance));
+    let router = Arc::new(IpcRouter::new(
+        Arc::clone(&sink),
+        initial_file_path,
+        auto_extract_files,
+    ));
 
-    let router_ipc = Arc::clone(&router);
-    let sink_drop = Arc::clone(&sink);
+    let proxy_ipc = proxy.clone();
+    let proxy_drop = proxy.clone();
 
     let webview = WebViewBuilder::new()
         .with_initialization_script(IPC_SHIM_SCRIPT)
@@ -104,33 +124,29 @@ pub fn run_app(
                 Some((bytes, mime)) => Response::builder()
                     .status(StatusCode::OK)
                     .header("Content-Type", mime)
-                    .body(bytes.to_vec().into())
-                    .unwrap_or_else(|_| Response::new(Vec::new().into())),
+                    .body(Cow::Owned(bytes))
+                    .unwrap_or_else(|_| Response::new(Cow::Borrowed(b""))),
                 None => Response::builder()
                     .status(StatusCode::NOT_FOUND)
-                    .body(b"Not Found".to_vec().into())
-                    .unwrap_or_else(|_| Response::new(Vec::new().into())),
+                    .body(Cow::Borrowed(b"Not Found" as &[u8]))
+                    .unwrap_or_else(|_| Response::new(Cow::Borrowed(b""))),
             }
         })
         .with_ipc_handler(move |req| {
-            let router = Arc::clone(&router_ipc);
-            let body = req.body().to_string();
-            std::thread::spawn(move || {
-                router.handle_message(&body);
-            });
+            let _ = proxy_ipc.send_event(UserEvent::WebMessage(req.body().to_string()));
         })
         .with_drag_drop_handler(move |event| {
             if let DragDropEvent::Drop { paths, .. } = event {
                 let strs: Vec<String> = paths
                     .iter()
-                    .map(|p| p.to_string_lossy().to_string())
+                    .map(|p| p.to_string_lossy().into_owned())
                     .collect();
                 if !strs.is_empty() {
-                    let msg = json!({
-                        "type": "nativeDropPaths",
-                        "paths": strs,
-                    });
-                    sink_drop.send_json(msg.to_string());
+                    let _ =
+                        proxy_drop.send_event(UserEvent::WindowCmd(WindowCommand::FileDropped {
+                            target: "extract".to_string(),
+                            paths: strs,
+                        }));
                 }
             }
             false
@@ -139,29 +155,6 @@ pub fn run_app(
         .build(&window)
         .map_err(|e| format!("Failed to initialize WebView: {e}"))?;
 
-    if let Some(path) = initial_file_path {
-        let sink_init = Arc::clone(&sink);
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            let msg = json!({
-                "type": "openFile",
-                "filePath": path,
-            });
-            sink_init.send_json(msg.to_string());
-        });
-    } else if !auto_extract_files.is_empty() {
-        let sink_auto = Arc::clone(&sink);
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            for file in auto_extract_files {
-                let p = PathBuf::from(&file);
-                if p.exists() {
-                    run_extract_single_file_worker(&p, &sink_auto);
-                }
-            }
-        });
-    }
-
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -169,6 +162,7 @@ pub fn run_app(
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                router.cancel_all();
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(user_event) => match user_event {
@@ -176,20 +170,196 @@ pub fn run_app(
                     let script = format!("window.__nupReceiveIpcMessage({json_str});");
                     let _ = webview.evaluate_script(&script);
                 }
+                UserEvent::WebMessage(body) => {
+                    router.handle_message(&body, Vec::new());
+                }
                 UserEvent::WindowCmd(cmd) => match cmd {
-                    WindowCommand::Close => {
+                    WindowCommand::WindowClose => {
+                        router.cancel_all();
                         *control_flow = ControlFlow::Exit;
                     }
-                    WindowCommand::Minimize => {
+                    WindowCommand::OrbCollapse => {
                         window.set_minimized(true);
                     }
-                    WindowCommand::MaximizeRestore => {
-                        window.set_maximized(!window.is_maximized());
+                    WindowCommand::OrbExpand => {
+                        window.set_minimized(false);
+                        window.set_focus();
                     }
-                    WindowCommand::StartDrag => {
+                    WindowCommand::WindowToggleMaximize => {
+                        let next = !window.is_maximized();
+                        window.set_maximized(next);
+                        sink.send_json(json!({
+                            "type": "window_maximized_changed",
+                            "maximized": next
+                        }));
+                    }
+                    WindowCommand::WindowDragStart => {
                         let _ = window.drag_window();
                     }
-                    _ => {}
+                    WindowCommand::OrbDragStart
+                    | WindowCommand::OrbDragMove
+                    | WindowCommand::OrbDragEnd
+                    | WindowCommand::UpdateTooltip(_) => {}
+                    WindowCommand::GetOrbSettings { reply_id } => {
+                        push_system_appearance(&sink, appearance, &settings.theme);
+                        let reply = build_orb_settings_reply(
+                            &reply_id,
+                            &settings,
+                            ScreenEdge::Right,
+                            "expanded",
+                            Some(appearance),
+                        );
+                        sink.send_json(reply);
+                    }
+                    WindowCommand::ThemeOrSettingsChanged {
+                        launch_mode,
+                        theme,
+                        reply_id,
+                    } => {
+                        let theme_changed =
+                            apply_orb_settings_update(&mut settings, launch_mode, theme.as_deref());
+                        if theme_changed {
+                            push_system_appearance(&sink, appearance, &settings.theme);
+                        }
+                        let reply = build_orb_settings_reply(
+                            &reply_id,
+                            &settings,
+                            ScreenEdge::Right,
+                            "expanded",
+                            None,
+                        );
+                        sink.send_json(reply);
+                    }
+                    WindowCommand::BrowseFile { reply_id } => {
+                        let picked = rfd::FileDialog::new()
+                            .set_title("Select Nintendo Switch NUP Container")
+                            .add_filter("NUP Game Containers (*.nup)", &["nup"])
+                            .add_filter("All files (*.*)", &["*"])
+                            .pick_file();
+                        sink.send_json(json!({
+                            "id": reply_id,
+                            "action": "browse_file_result",
+                            "success": picked.is_some(),
+                            "path": picked.map(|p| p.to_string_lossy().into_owned())
+                        }));
+                    }
+                    WindowCommand::BrowseFolder { reply_id } => {
+                        let picked = rfd::FileDialog::new()
+                            .set_title("Select Destination Extraction Folder")
+                            .pick_folder();
+                        sink.send_json(json!({
+                            "id": reply_id,
+                            "action": "browse_folder_result",
+                            "success": picked.is_some(),
+                            "path": picked.map(|p| p.to_string_lossy().into_owned())
+                        }));
+                    }
+                    WindowCommand::BrowsePackFolder { reply_id } => {
+                        let picked = rfd::FileDialog::new()
+                            .set_title("Select Game Folder to Pack into .NUP")
+                            .pick_folder();
+                        let name = picked
+                            .as_ref()
+                            .and_then(|p| p.file_name())
+                            .map(|n| n.to_string_lossy().into_owned());
+                        sink.send_json(json!({
+                            "id": reply_id,
+                            "action": "browse_pack_folder_result",
+                            "success": picked.is_some(),
+                            "path": picked.map(|p| p.to_string_lossy().into_owned()),
+                            "name": name
+                        }));
+                    }
+                    WindowCommand::BrowsePackOutput {
+                        reply_id,
+                        default_name,
+                    } => {
+                        let fname = if default_name.to_ascii_lowercase().ends_with(".nup") {
+                            default_name
+                        } else {
+                            format!("{default_name}.nup")
+                        };
+                        let picked = rfd::FileDialog::new()
+                            .set_title("Save .NUP Container As")
+                            .set_file_name(&fname)
+                            .add_filter("NUP Container (*.nup)", &["nup"])
+                            .add_filter("All files (*.*)", &["*"])
+                            .save_file();
+                        sink.send_json(json!({
+                            "id": reply_id,
+                            "action": "browse_pack_output_result",
+                            "success": picked.is_some(),
+                            "path": picked.map(|p| p.to_string_lossy().into_owned())
+                        }));
+                    }
+                    WindowCommand::ExtractSingleFile {
+                        reply_id,
+                        nup_path,
+                        file_index,
+                        suggested_name,
+                    } => {
+                        let picked = rfd::FileDialog::new()
+                            .set_title(format!("Save {suggested_name} As"))
+                            .set_file_name(&suggested_name)
+                            .add_filter("All files (*.*)", &["*"])
+                            .save_file();
+                        match picked {
+                            Some(dest) => {
+                                run_extract_single_file_worker(
+                                    Arc::clone(&sink),
+                                    reply_id,
+                                    nup_path,
+                                    file_index,
+                                    dest.to_string_lossy().into_owned(),
+                                );
+                            }
+                            None => {
+                                sink.send_json(json!({
+                                    "id": reply_id,
+                                    "action": "extract_single_file_result",
+                                    "success": false,
+                                    "cancelled": true
+                                }));
+                            }
+                        }
+                    }
+                    WindowCommand::FileDropped { target, paths } => {
+                        let mut dropped_nups: Vec<String> = Vec::new();
+                        let mut dropped_folder: Option<String> = None;
+                        for p in paths {
+                            let pb = PathBuf::from(&p);
+                            if pb.is_file() && p.to_ascii_lowercase().ends_with(".nup") {
+                                if !dropped_nups
+                                    .iter()
+                                    .any(|existing| existing.eq_ignore_ascii_case(&p))
+                                {
+                                    dropped_nups.push(p);
+                                }
+                                continue;
+                            }
+                            if pb.is_dir() && dropped_folder.is_none() {
+                                dropped_folder = Some(p);
+                            }
+                        }
+                        if dropped_nups.len() > 1 {
+                            sink.send_json(json!({
+                                "type": "batch_extract_dropped_files",
+                                "files": dropped_nups
+                            }));
+                        } else if let Some(nup) = dropped_nups.into_iter().next() {
+                            sink.send_json(json!({
+                                "type": "load_dropped_file",
+                                "filePath": nup
+                            }));
+                        } else if let Some(folder) = dropped_folder
+                            && target == "pack"
+                        {
+                            sink.send_json(json!({
+                                "type": "load_dropped_pack_folder",
+                                "folderPath": folder
+                            }));
+                        }
+                    }
                 },
             },
             _ => {}

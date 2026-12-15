@@ -31,19 +31,37 @@ pub fn check_disk_space(destination_dir: &str, required_bytes: u64) -> DiskSpace
         }
     };
 
-    let drive_root = resolved
-        .components()
-        .take(2)
-        .collect::<PathBuf>()
-        .to_string_lossy()
-        .to_string();
+    #[cfg(windows)]
+    let query_path = {
+        let drive_root = resolved
+            .components()
+            .take(2)
+            .collect::<PathBuf>()
+            .to_string_lossy()
+            .to_string();
 
-    let query_path = if drive_root.ends_with('\\') {
-        drive_root
-    } else if !drive_root.is_empty() {
-        format!("{drive_root}\\")
-    } else {
-        resolved.to_string_lossy().to_string()
+        if drive_root.ends_with('\\') {
+            drive_root
+        } else if !drive_root.is_empty() {
+            format!("{drive_root}\\")
+        } else {
+            resolved.to_string_lossy().to_string()
+        }
+    };
+
+    #[cfg(not(windows))]
+    let query_path = {
+        let mut probe = resolved.as_path();
+        while !probe.exists() {
+            match probe.parent() {
+                Some(p) if !p.as_os_str().is_empty() => probe = p,
+                _ => {
+                    probe = std::path::Path::new("/");
+                    break;
+                }
+            }
+        }
+        probe.to_string_lossy().to_string()
     };
 
     match crate::mmap::query_disk_space(&query_path) {

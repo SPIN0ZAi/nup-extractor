@@ -578,6 +578,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn derive_stem_extract_dir_preserves_unc_root() {
         assert_eq!(
