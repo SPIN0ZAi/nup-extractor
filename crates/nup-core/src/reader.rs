@@ -541,9 +541,43 @@ fn read_u64(b: &[u8], off: usize) -> u64 {
 
 fn strip_verbatim_prefix(p: PathBuf) -> PathBuf {
     let s = p.to_string_lossy();
-    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+    if let Some(rest) = s
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| s.strip_prefix(r"\\?\unc\"))
+    {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(stripped) = s.strip_prefix(r"\\?\") {
         PathBuf::from(stripped)
     } else {
         p
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_verbatim_prefix_handles_unc_and_local_paths() {
+        assert_eq!(
+            strip_verbatim_prefix(PathBuf::from(r"\\?\UNC\10.10.10.1\SHR0\SWITCH2\game.nup")),
+            PathBuf::from(r"\\10.10.10.1\SHR0\SWITCH2\game.nup")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(PathBuf::from(r"\\?\unc\server\share\My Games\café.nup")),
+            PathBuf::from(r"\\server\share\My Games\café.nup")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(PathBuf::from(r"\\?\C:\folder\file.nup")),
+            PathBuf::from(r"C:\folder\file.nup")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(PathBuf::from(r"\\server\share\folder\file.nup")),
+            PathBuf::from(r"\\server\share\folder\file.nup")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(PathBuf::from(r"Z:\SWITCH2\game.nup")),
+            PathBuf::from(r"Z:\SWITCH2\game.nup")
+        );
     }
 }

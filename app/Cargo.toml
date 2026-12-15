@@ -25,12 +25,14 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 tao = "0.37"
-webview2-com = "0.39"
-windows-core = "0.62"
 wry = { version = "0.57", features = ["devtools"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
     "Win32_Foundation",
@@ -50,7 +52,7 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
-[build-dependencies]
+[target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
 [dev-dependencies]

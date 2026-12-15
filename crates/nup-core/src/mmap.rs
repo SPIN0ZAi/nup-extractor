@@ -70,8 +70,23 @@ mod inner {
     }
 
     #[cfg(not(windows))]
-    pub fn query_disk_space(_root_path: &str) -> Option<(u64, u64)> {
-        None
+    pub fn query_disk_space(root_path: &str) -> Option<(u64, u64)> {
+        let output = std::process::Command::new("df")
+            .args(["-Pk", root_path])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let data_line = stdout.lines().nth(1)?;
+        let cols: Vec<&str> = data_line.split_whitespace().collect();
+        if cols.len() < 4 {
+            return None;
+        }
+        let total_kb: u64 = cols[1].parse().ok()?;
+        let avail_kb: u64 = cols[3].parse().ok()?;
+        Some((avail_kb.saturating_mul(1024), total_kb.saturating_mul(1024)))
     }
 }
 
