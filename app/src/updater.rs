@@ -143,9 +143,14 @@ pub fn check_for_updates_from_url(api_url: &str, current_version: &str) -> Updat
             if low == "sha256sums.txt" {
                 checksum_url = asset["browser_download_url"].as_str().map(String::from);
             }
+            let target_os_tag = if cfg!(target_os = "linux") {
+                "linux"
+            } else {
+                "windows"
+            };
             if download_url.is_empty()
                 && low.ends_with(".zip")
-                && (low.contains("nup_extractor") || low.contains("windows"))
+                && (low.contains(target_os_tag) || low.contains("nup_extractor"))
             {
                 download_url = asset["browser_download_url"]
                     .as_str()

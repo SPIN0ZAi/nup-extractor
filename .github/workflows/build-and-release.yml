@@ -19,6 +19,8 @@ permissions:
 jobs:
   build-and-release:
     runs-on: windows-latest
+    outputs:
+      release_tag: ${{ env.RELEASE_TAG }}
 
     steps:
     - name: Checkout Repository
@@ -167,3 +169,42 @@ jobs:
         draft: false
         prerelease: false
         generate_release_notes: false
+
+  build-linux-release:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Install Linux WebKitGTK & GTK3 Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev zip
+
+    - name: Setup Rust Toolchain
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Rust Cargo Cache
+      uses: Swatinem/rust-cache@v2
+
+    - name: Build Linux Binary
+      env:
+        NUP_RELEASE_VERSION: ${{ needs.build-and-release.outputs.release_tag }}
+      run: cargo build --release -p nup-extractor
+
+    - name: Package Linux Release Assets
+      run: |
+        mkdir -p release_assets
+        cp target/release/NUP_Extractor release_assets/NUP_Extractor-linux-x64
+        chmod +x release_assets/NUP_Extractor-linux-x64
+        (cd target/release && zip -9 ../../release_assets/NUP_Extractor-${{ needs.build-and-release.outputs.release_tag }}-linux-x64.zip NUP_Extractor)
+
+    - name: Attach Linux Assets to GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ needs.build-and-release.outputs.release_tag }}
+        files: |
+          release_assets/NUP_Extractor-linux-x64
+          release_assets/NUP_Extractor-${{ needs.build-and-release.outputs.release_tag }}-linux-x64.zip

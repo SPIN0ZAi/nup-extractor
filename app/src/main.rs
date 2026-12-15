@@ -15,9 +15,12 @@ fn write_stderr(msg: &str) {
 
 use nup_core::{PackOptions, extract, inspect, pack};
 use nup_extractor_app::{ipc, updater, window};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+#[cfg(windows)]
 use windows::core::PCWSTR;
 
+#[cfg(windows)]
 fn show_error_box(title: &str, msg: &str) {
     let t: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
     let m: Vec<u16> = msg.encode_utf16().chain(std::iter::once(0)).collect();
@@ -29,6 +32,11 @@ fn show_error_box(title: &str, msg: &str) {
             MB_OK | MB_ICONERROR,
         );
     }
+}
+
+#[cfg(not(windows))]
+fn show_error_box(title: &str, msg: &str) {
+    write_stderr(&format!("{title}: {msg}"));
 }
 
 fn simplify_windows_path_str(s: &str) -> String {
@@ -419,11 +427,14 @@ fn main() {
             if let Err(e) =
                 window::run_app(initial_file_path, auto_extract_files, startup_mode_override)
             {
+                let hint = if cfg!(windows) {
+                    "Please ensure WebView2 Runtime is installed."
+                } else {
+                    "Please ensure WebKitGTK is installed and a display server (X11/Wayland) is available."
+                };
                 show_error_box(
                     "Initialization Error",
-                    &format!(
-                        "Failed to initialize NUP Extractor:\n{e}\n\nPlease ensure WebView2 Runtime is installed."
-                    ),
+                    &format!("Failed to initialize NUP Extractor:\n{e}\n\n{hint}"),
                 );
             }
         }
