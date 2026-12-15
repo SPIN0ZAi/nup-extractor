@@ -124,12 +124,12 @@ pub fn run_app(
                 Some((bytes, mime)) => Response::builder()
                     .status(StatusCode::OK)
                     .header("Content-Type", mime)
-                    .body(Cow::Owned(bytes))
-                    .unwrap_or_else(|_| Response::new(Cow::Borrowed(b""))),
+                    .body(Cow::<'static, [u8]>::Owned(bytes))
+                    .unwrap_or_else(|_| Response::new(Cow::Borrowed(b"".as_slice()))),
                 None => Response::builder()
                     .status(StatusCode::NOT_FOUND)
-                    .body(Cow::Borrowed(b"Not Found" as &[u8]))
-                    .unwrap_or_else(|_| Response::new(Cow::Borrowed(b""))),
+                    .body(Cow::Borrowed(b"Not Found".as_slice()))
+                    .unwrap_or_else(|_| Response::new(Cow::Borrowed(b"".as_slice()))),
             }
         })
         .with_ipc_handler(move |req| {
