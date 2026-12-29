@@ -8,7 +8,11 @@ on:
       - 'pictures/**'
       - 'docs/**'
       - 'README.md'
+      - '.gitattributes'
+      - 'packaging/**'
+      - 'tools/benchmark/**'
       - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/deploy-pages.yml'
     tags: [ "v*" ]
   workflow_dispatch:
@@ -46,46 +50,48 @@ jobs:
       shell: pwsh
       run: |
         git fetch --tags --force
-        
+        $tags = git tag -l "v*"
+        $parsedTags = @()
+        foreach ($t in $tags) {
+            if ($t -match '^v?(\d+)\.(\d+)\.(\d+)$') {
+                $v = [version]::new([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+                $parsedTags += [pscustomobject]@{ Tag = $t; Ver = $v }
+            }
+        }
+        $parsedTags = $parsedTags | Sort-Object Ver
+
         if ("${{ github.ref }}" -like "refs/tags/v*") {
             $tag = "${{ github.ref_name }}"
             $rawVer = $tag.TrimStart('v')
-            Write-Host "Triggered by explicit tag push: $tag"
-        } else {
-            # Find all existing tags matching semantic version vX.Y.Z
-            $tags = git tag -l "v*"
-            $maxMajor = 1
-            $maxMinor = 0
-            $maxPatch = 0
-            
-            foreach ($t in $tags) {
-                if ($t -match '^v?(\d+)\.(\d+)\.(\d+)$') {
-                    $maj = [int]$Matches[1]
-                    $min = [int]$Matches[2]
-                    $pat = [int]$Matches[3]
-                    
-                    if ($maj -gt $maxMajor) {
-                        $maxMajor = $maj
-                        $maxMinor = $min
-                        $maxPatch = $pat
-                    } elseif ($maj -eq $maxMajor -and $min -gt $maxMinor) {
-                        $maxMinor = $min
-                        $maxPatch = $pat
-                    } elseif ($maj -eq $maxMajor -and $min -eq $maxMinor -and $pat -gt $maxPatch) {
-                        $maxPatch = $pat
-                    }
-                }
+            $curVerObj = $null
+            if ($rawVer -match '^(\d+)\.(\d+)\.(\d+)$') {
+                $curVerObj = [version]::new([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
             }
-            
-            # Increment patch version automatically (v1.0.6 -> v1.0.7, etc.)
+            $prevEntry = $parsedTags | Where-Object { $curVerObj -eq $null -or $_.Ver -lt $curVerObj } | Select-Object -Last 1
+            $prevTag = if ($prevEntry) { $prevEntry.Tag } else { "" }
+            Write-Host "Triggered by explicit tag push: $tag (previous: $prevTag)"
+        } else {
+            $latestEntry = $parsedTags | Select-Object -Last 1
+            if ($latestEntry) {
+                $maxMajor = $latestEntry.Ver.Major
+                $maxMinor = $latestEntry.Ver.Minor
+                $maxPatch = $latestEntry.Ver.Build
+                $prevTag = $latestEntry.Tag
+            } else {
+                $maxMajor = 1
+                $maxMinor = 0
+                $maxPatch = 0
+                $prevTag = ""
+            }
             $nextPatch = $maxPatch + 1
             $tag = "v$maxMajor.$maxMinor.$nextPatch"
             $rawVer = "$maxMajor.$maxMinor.$nextPatch"
-            Write-Host "Auto-incremented release tag from latest (v$maxMajor.$maxMinor.$maxPatch) to: $tag (Version: $rawVer)"
+            Write-Host "Auto-incremented release tag from latest ($prevTag) to: $tag (Version: $rawVer)"
         }
-        
+
         "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
         "RELEASE_VERSION=$rawVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "PREV_TAG=$prevTag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
         "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
     - name: Check Formatting & Clippy
@@ -130,25 +136,71 @@ jobs:
         Write-Host "Generated SHA-256 Checksums"
         Get-Content $sumPath
 
-        # Generate clear, end-user release notes (also displayed in the in-app auto-updater)
+        # Generate dynamic end-user release notes (optional override: docs/release-notes/<tag>.md)
         $releaseTag = $env:RELEASE_TAG
-        $notesLines = @(
-            "### What's New in NUP Extractor $releaseTag",
-            '',
-            '- **Linux Support (x64):** Added native Linux desktop builds (`NUP_Extractor-linux-x64` and `.zip`) with drag-and-drop extraction, packing, container inspection, integrity verification, and in-app updates.',
-            '- **Network Drive & SMB/UNC Path Fix:** Fixed verification and extraction errors when opening `.nup` files from mapped network drives (`Z:\...`) or UNC paths (`\\server\share\...`).',
-            '- **Fast Extract & Pack Engine:** Extract Base games, Updates, and DLCs or pack Switch game folders back into compressed `.nup` containers with live ETA and progress.',
-            '- **Built-In Integrity Check & Auto-Updater:** Verify `.nup` container checksums and update in-place from inside the app with automatic SHA-256 verification.',
-            '',
-            '### Downloads',
-            '- **`NUP_Extractor.exe`** — Portable standalone Windows x64 executable (recommended)',
-            '- **`NUP_Extractor-windows-x64.zip`** — Windows x64 archive containing `NUP_Extractor.exe`, `README.md`, and `LICENSE`',
-            '- **`NUP_Extractor-linux-x64`** — Standalone Linux x64 binary',
-            "- **`NUP_Extractor-$releaseTag-linux-x64.zip`** — Linux x64 archive",
-            '- **`SHA256SUMS.txt`** — SHA-256 checksums for all release assets'
-        )
+        $prevTag = $env:PREV_TAG
         $notesPath = Join-Path (Get-Location) "release_assets/RELEASE_NOTES.md"
+        $customNotesFile = Join-Path (Get-Location) "docs/release-notes/$releaseTag.md"
+
+        if (Test-Path $customNotesFile) {
+            $notesLines = [System.IO.File]::ReadAllLines($customNotesFile)
+        } else {
+            $range = if ($prevTag) { "$prevTag..HEAD" } else { "HEAD" }
+            $rawSubjects = @(git log $range --no-merges --pretty=format:"%s") | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+            $changeBullets = New-Object System.Collections.Generic.List[string]
+            $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+            foreach ($subj in $rawSubjects) {
+                $clean = $subj.Trim()
+                if ($clean -match '^Merge\s+pull\s+request' -or $clean -match '^chore\(release\)') {
+                    continue
+                }
+                if ($clean -match '^(feat|fix|perf|docs|ci|refactor|style|test)(\([^)]+\))?:\s*(.+)$') {
+                    $kind = switch ($Matches[1]) {
+                        'feat' { 'New' }
+                        'fix' { 'Fix' }
+                        'perf' { 'Speed' }
+                        'docs' { 'Docs' }
+                        'ci' { 'CI' }
+                        default { 'Update' }
+                    }
+                    $desc = $Matches[3].Trim()
+                    if ($desc.Length -gt 1) {
+                        $desc = $desc.Substring(0, 1).ToUpperInvariant() + $desc.Substring(1)
+                    }
+                    $bullet = "- **${kind}:** $desc"
+                } else {
+                    $bullet = "- $clean"
+                }
+                if ($seen.Add($bullet)) {
+                    $changeBullets.Add($bullet)
+                }
+            }
+
+            if ($changeBullets.Count -eq 0) {
+                $changeBullets.Add("- Stability, compatibility, and packaging improvements for $releaseTag.")
+            }
+
+            $notesLines = @(
+                "### What's New in NUP Extractor $releaseTag",
+                ''
+            ) + $changeBullets.ToArray() + @(
+                '',
+                '### Downloads',
+                '- **`NUP_Extractor.exe`** — Portable standalone Windows x64 executable (recommended)',
+                '- **`NUP_Extractor-windows-x64.zip`** — Windows x64 archive containing `NUP_Extractor.exe`, `README.md`, and `LICENSE`',
+                '- **`NUP_Extractor-linux-x64`** — Standalone Linux x64 binary',
+                "- **`NUP_Extractor-$releaseTag-linux-x64.zip`** — Linux x64 archive",
+                '- **`SHA256SUMS.txt`** — SHA-256 checksums for all release assets'
+            )
+            if ($prevTag -and $env:GITHUB_REPOSITORY) {
+                $notesLines += ''
+                $notesLines += "**Full Changelog:** https://github.com/$($env:GITHUB_REPOSITORY)/compare/$prevTag...$releaseTag"
+            }
+        }
         [System.IO.File]::WriteAllLines($notesPath, $notesLines, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "Generated Release Notes"
+        Get-Content $notesPath
 
     - name: Upload Build Artifacts
       uses: actions/upload-artifact@v4

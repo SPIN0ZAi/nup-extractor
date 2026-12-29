@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>A fast, portable Windows desktop utility to inspect, verify, pack, and extract Nintendo Switch 1 &amp; 2 clean-room <code>.nup</code> container archives.</strong>
+  <strong>A fast, native Windows &amp; Linux desktop utility to inspect, verify, pack, and extract Nintendo Switch 1 &amp; 2 clean-room <code>.nup</code> container archives.</strong>
 </p>
 
 <p align="center">
@@ -17,10 +17,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SPIN0ZAi/nup-extractor/releases/latest"><img src="https://img.shields.io/badge/Release-Latest-00d4ff.svg?style=flat-square" alt="Release"></a>
+  <a href="https://github.com/SPIN0ZAi/nup-extractor/releases/latest"><img src="https://img.shields.io/github/v/release/SPIN0ZAi/nup-extractor?style=flat-square&color=00d4ff&label=Release" alt="Latest Release"></a>
+  <a href="https://github.com/SPIN0ZAi/nup-extractor/releases"><img src="https://img.shields.io/github/downloads/SPIN0ZAi/nup-extractor/total?style=flat-square&color=7c3aed&label=Downloads" alt="Total Downloads"></a>
+  <a href="https://github.com/SPIN0ZAi/nup-extractor/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/SPIN0ZAi/nup-extractor/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" alt="License"></a>
-  <a href="#"><img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg?style=flat-square" alt="Platform"></a>
-  <a href="#"><img src="https://img.shields.io/badge/UI-Liquid%20Glass-blueviolet.svg?style=flat-square" alt="UI"></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20Linux%20x64-0078D6.svg?style=flat-square" alt="Platform">
+  <img src="https://img.shields.io/badge/UI-Liquid%20Glass-blueviolet.svg?style=flat-square" alt="UI">
 </p>
 
 ---
@@ -72,22 +74,56 @@
 
 ## 🚀 Download & Quick Start
 
-### Option 1: Portable Windows Download (Recommended)
-Download from the [GitHub Releases](https://github.com/SPIN0ZAi/nup-extractor/releases/latest) page:
+Download pre-built binaries from the [GitHub Releases](https://github.com/SPIN0ZAi/nup-extractor/releases/latest) page (verify with `SHA256SUMS.txt`).
 
+### Option 1: Windows x64 (Portable)
 1. Download **`NUP_Extractor.exe`** (or **`NUP_Extractor-windows-x64.zip`**).
 2. Double-click **`NUP_Extractor.exe`** to open the app—or drag &amp; drop `.nup` files directly onto **`NUP_Extractor.exe`** to extract them automatically into `<filename>_extracted`.
 
-*(Single ~5.5 MB executable—zero installation and zero external runtimes required!)*
+*(Single standalone executable—zero installation and zero external runtimes required! Uses the pre-installed WebView2 runtime on Windows 10/11.)*
 
-### Option 2: Command-Line Usage
+### Option 2: Linux x64
+1. Install runtime dependencies if not already present (Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`; Arch: `sudo pacman -S webkit2gtk-4.1 gtk3`).
+2. Download **`NUP_Extractor-linux-x64`** (or **`NUP_Extractor-v<version>-linux-x64.zip`**) and run:
+```bash
+chmod +x NUP_Extractor-linux-x64
+./NUP_Extractor-linux-x64
+```
+
+*(Package-manager manifests for Scoop, WinGet, and AUR are staged in [`packaging/`](packaging/README.md).)*
+
+### Option 3: Command-Line Usage
 ```powershell
 # Extract all packages (Base, Updates, & DLCs) directly into a destination folder
 NUP_Extractor.exe "C:\Games\MyGame.nup" "D:\Extracted\MyGame"
 
 # Batch extract multiple .nup files next to each source file
 NUP_Extractor.exe --extract "C:\Games\Base.nup" "C:\Games\Update.nup" "C:\Games\DLC.nup"
+
+# Extract next to source or into <filename>_extracted
+NUP_Extractor.exe --extract-here "C:\Games\MyGame.nup"
+NUP_Extractor.exe --extract-to-folder "C:\Games\MyGame.nup"
+
+# Pack a folder into a .nup container
+NUP_Extractor.exe --pack "D:\Extracted\MyGame" "C:\Games\MyGame.nup"
+NUP_Extractor.exe --pack-here "D:\Extracted\MyGame"
 ```
+
+---
+
+## ⚡ Performance & Benchmarking
+
+Run the reproducible local benchmark script ([`tools/benchmark/README.md`](tools/benchmark/README.md)) against a release binary to measure real pack/extract throughput on your hardware:
+
+```powershell
+pwsh -File tools/benchmark/bench_nup.ps1 -ExePath target/release/NUP_Extractor.exe -SizeMB 64
+```
+
+---
+
+## 🔁 Need Switch 1 (`.nsp` / `.nsz` / `.xci` / `.xcz` / `.nca`)?
+
+Check out **[Switch-1-extractor](https://github.com/SPIN0ZAi/Switch-1-extractor)** — the companion Rust + Tauri v2 desktop app for Nintendo Switch 1 archives featuring BKTR delta update merging, hardware AES acceleration, and structured DLC extraction.
 
 ---
 
@@ -142,7 +178,10 @@ nup-extractor/
 ├── tests_golden/                  # IPC, engine & orb contract fixtures
 ├── legacy_dotnet/                 # Archived C# reference & parity test suite
 ├── docs/                          # Container specification (SPEC.md, WORKFLOW.md, ORB_MODE.md)
+├── packaging/                     # Scoop, WinGet & AUR manifest templates
+├── tools/                         # Differential checker, golden recorder & benchmark script
 ├── .github/workflows/             # CI, GitHub Pages deploy & automated release pipelines
+├── .gitattributes                 # Keeps language stats focused on Rust
 ├── Cargo.toml                     # Workspace manifest
 ├── build_native.bat               # 1-Click local build & verification script
 ├── LICENSE                        # MIT License

@@ -1,0 +1,18 @@
+* text=auto
+
+# Keep GitHub's language statistics focused on the active Rust desktop app
+legacy_dotnet/** linguist-vendored
+legacy_python/** linguist-vendored
+tests_golden/** linguist-vendored
+tools/golden-recorder/** linguist-vendored
+website/** linguist-documentation
+docs/** linguist-documentation
+packaging/** linguist-documentation
+
+# Binary assets
+*.nup binary
+*.ico binary
+*.png binary
+*.gif binary
+*.webp binary
+*.jpg binary

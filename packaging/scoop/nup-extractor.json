@@ -1,0 +1,27 @@
+{
+  "version": "1.0.15",
+  "description": "Fast, native Windows & Linux desktop tool to extract, inspect, verify, browse, and repack Nintendo .nup game archives.",
+  "homepage": "https://spin0zai.github.io/nup-extractor/",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/SPIN0ZAi/nup-extractor/releases/download/v1.0.15/NUP_Extractor-windows-x64.zip",
+      "hash": "c06db57dfc436c8121b0d9606b38e31529931ab9df5ca884f154a68a9ab59918"
+    }
+  },
+  "bin": "NUP_Extractor.exe",
+  "shortcuts": [
+    [
+      "NUP_Extractor.exe",
+      "NUP Extractor"
+    ]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/SPIN0ZAi/nup-extractor/releases/download/v$version/NUP_Extractor-windows-x64.zip"
+      }
+    }
+  }
+}

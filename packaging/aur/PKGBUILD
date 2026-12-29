@@ -1,0 +1,20 @@
+# Maintainer: Soulaimane Ben Louaret <ssolayman244@gmail.com>
+pkgname=nup-extractor-bin
+pkgver=1.0.15
+pkgrel=1
+pkgdesc="Fast, native desktop tool to extract, inspect, verify, and repack Nintendo Switch 1 & 2 .nup archives"
+arch=('x86_64')
+url="https://spin0zai.github.io/nup-extractor/"
+license=('MIT')
+depends=('gtk3' 'webkit2gtk-4.1')
+provides=('nup-extractor')
+conflicts=('nup-extractor')
+source=("NUP_Extractor-v${pkgver}-linux-x64.zip::https://github.com/SPIN0ZAi/nup-extractor/releases/download/v${pkgver}/NUP_Extractor-v${pkgver}-linux-x64.zip"
+        "LICENSE-${pkgver}::https://raw.githubusercontent.com/SPIN0ZAi/nup-extractor/v${pkgver}/LICENSE")
+sha256sums=('e354c44856a93879762180b9be1e1b2b256e8eaa48f357a1735f937ee6510c8f'
+            'SKIP')
+
+package() {
+  install -Dm755 "${srcdir}/NUP_Extractor" "${pkgdir}/usr/bin/nup-extractor"
+  install -Dm644 "${srcdir}/LICENSE-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

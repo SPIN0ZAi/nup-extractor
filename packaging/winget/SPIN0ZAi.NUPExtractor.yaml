@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.9.0.schema.json
+PackageIdentifier: SPIN0ZAi.NUPExtractor
+PackageVersion: 1.0.15
+PackageLocale: en-US
+Publisher: SPIN0ZAi
+PublisherUrl: https://github.com/SPIN0ZAi
+PublisherSupportUrl: https://github.com/SPIN0ZAi/nup-extractor/issues
+PackageName: NUP Extractor
+PackageUrl: https://spin0zai.github.io/nup-extractor/
+License: MIT
+LicenseUrl: https://github.com/SPIN0ZAi/nup-extractor/blob/main/LICENSE
+ShortDescription: Fast native desktop tool to extract, inspect, verify, and repack Nintendo Switch 1 & 2 .nup game archives.
+Tags:
+  - nup
+  - nintendo
+  - switch
+  - archive
+  - extractor
+  - packer
+  - rust
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: NUP_Extractor.exe
+        PortableCommandAlias: nup-extractor
+    InstallerUrl: https://github.com/SPIN0ZAi/nup-extractor/releases/download/v1.0.15/NUP_Extractor-windows-x64.zip
+    InstallerSha256: C06DB57DFC436C8121B0D9606B38E31529931AB9DF5CA884F154A68A9AB59918
+ManifestType: singleton
+ManifestVersion: 1.9.0
