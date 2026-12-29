@@ -136,43 +136,47 @@ pub fn check_for_updates_from_url(api_url: &str, current_version: &str) -> Updat
     let mut download_size = 0u64;
     let mut checksum_url: Option<String> = None;
 
+    let target_os_tag = if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "windows"
+    };
+    let other_os_tag = if cfg!(target_os = "linux") {
+        "windows"
+    } else {
+        "linux"
+    };
+
     if let Some(assets) = root["assets"].as_array() {
+        let mut legacy_fallback: Option<(String, String, u64)> = None;
         for asset in assets {
             let name = asset["name"].as_str().unwrap_or("");
             let low = name.to_ascii_lowercase();
             if low == "sha256sums.txt" {
                 checksum_url = asset["browser_download_url"].as_str().map(String::from);
             }
-            let target_os_tag = if cfg!(target_os = "linux") {
-                "linux"
-            } else {
-                "windows"
-            };
-            if download_url.is_empty()
-                && low.ends_with(".zip")
-                && (low.contains(target_os_tag) || low.contains("nup_extractor"))
-            {
-                download_url = asset["browser_download_url"]
-                    .as_str()
-                    .unwrap_or("")
-                    .to_string();
+            if !low.ends_with(".zip") || low.contains(other_os_tag) {
+                continue;
+            }
+            let url = asset["browser_download_url"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            let size = asset["size"].as_u64().unwrap_or(0);
+            if download_url.is_empty() && low.contains(target_os_tag) {
+                download_url = url;
                 asset_name = name.to_string();
-                download_size = asset["size"].as_u64().unwrap_or(0);
+                download_size = size;
+            } else if legacy_fallback.is_none() && low.contains("nup_extractor") {
+                legacy_fallback = Some((url, name.to_string(), size));
             }
         }
-        if download_url.is_empty() {
-            for asset in assets {
-                let name = asset["name"].as_str().unwrap_or("");
-                if name.to_ascii_lowercase().ends_with(".zip") {
-                    download_url = asset["browser_download_url"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_string();
-                    asset_name = name.to_string();
-                    download_size = asset["size"].as_u64().unwrap_or(0);
-                    break;
-                }
-            }
+        if download_url.is_empty()
+            && let Some((url, name, size)) = legacy_fallback
+        {
+            download_url = url;
+            asset_name = name;
+            download_size = size;
         }
     }
 
@@ -713,6 +717,120 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("cancelled"), "got: {err}");
+    }
+
+    #[test]
+    fn test_update_check_prefers_matching_os_even_when_other_os_listed_first() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let base_clone = base.clone();
+        let srv = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req_line = String::new();
+                let mut br = BufReader::new(&mut stream);
+                let _ = br.read_line(&mut req_line);
+                loop {
+                    let mut h = String::new();
+                    let _ = br.read_line(&mut h);
+                    if h.trim().is_empty() {
+                        break;
+                    }
+                }
+                let json = serde_json::json!({
+                    "tag_name": "v9.9.9",
+                    "name": "Release v9.9.9",
+                    "body": "Multi-OS release",
+                    "html_url": format!("{base_clone}/release"),
+                    "assets": [
+                        {
+                            "name": "NUP_Extractor-v9.9.9-linux-x64.zip",
+                            "browser_download_url": format!("{base_clone}/assets/NUP_Extractor-v9.9.9-linux-x64.zip"),
+                            "size": 2500000
+                        },
+                        {
+                            "name": "NUP_Extractor-windows-x64.zip",
+                            "browser_download_url": format!("{base_clone}/assets/NUP_Extractor-windows-x64.zip"),
+                            "size": 2400000
+                        },
+                        {
+                            "name": "SHA256SUMS.txt",
+                            "browser_download_url": format!("{base_clone}/assets/SHA256SUMS.txt"),
+                            "size": 256
+                        }
+                    ]
+                });
+                let body = json.to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.flush();
+            }
+        });
+
+        let check = check_for_updates_from_url(&format!("{base}/releases/latest"), "1.0.14");
+        srv.join().unwrap();
+        assert!(check.update_available);
+        if cfg!(target_os = "linux") {
+            assert_eq!(check.asset_name, "NUP_Extractor-v9.9.9-linux-x64.zip");
+        } else {
+            assert_eq!(check.asset_name, "NUP_Extractor-windows-x64.zip");
+        }
+    }
+
+    #[test]
+    fn test_update_check_never_falls_back_to_other_os_archive() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let base_clone = base.clone();
+        let wrong_asset = if cfg!(target_os = "linux") {
+            "NUP_Extractor-windows-x64.zip"
+        } else {
+            "NUP_Extractor-v9.9.9-linux-x64.zip"
+        };
+        let srv = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req_line = String::new();
+                let mut br = BufReader::new(&mut stream);
+                let _ = br.read_line(&mut req_line);
+                loop {
+                    let mut h = String::new();
+                    let _ = br.read_line(&mut h);
+                    if h.trim().is_empty() {
+                        break;
+                    }
+                }
+                let json = serde_json::json!({
+                    "tag_name": "v9.9.9",
+                    "name": "Wrong OS only",
+                    "body": "",
+                    "html_url": format!("{base_clone}/release"),
+                    "assets": [
+                        {
+                            "name": wrong_asset,
+                            "browser_download_url": format!("{base_clone}/assets/{wrong_asset}"),
+                            "size": 2500000
+                        }
+                    ]
+                });
+                let body = json.to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.flush();
+            }
+        });
+
+        let check = check_for_updates_from_url(&format!("{base}/releases/latest"), "1.0.14");
+        srv.join().unwrap();
+        assert!(!check.update_available);
+        assert!(check.asset_name.is_empty());
+        assert!(check.download_url.is_empty());
     }
 
     #[test]

@@ -84,10 +84,10 @@ Download pre-built binaries from the [GitHub Releases](https://github.com/SPIN0Z
 
 ### Option 2: Linux x64
 1. Install runtime dependencies if not already present (Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`; Arch: `sudo pacman -S webkit2gtk-4.1 gtk3`).
-2. Download **`NUP_Extractor-linux-x64`** (or **`NUP_Extractor-v<version>-linux-x64.zip`**) and run:
+2. Download **`NUP-Linux-x64`** (or **`NUP-Linux-v<version>-x64.zip`**) and run:
 ```bash
-chmod +x NUP_Extractor-linux-x64
-./NUP_Extractor-linux-x64
+chmod +x NUP-Linux-x64
+./NUP-Linux-x64
 ```
 
 *(Package-manager manifests for Scoop, WinGet, and AUR are staged in [`packaging/`](packaging/README.md).)*

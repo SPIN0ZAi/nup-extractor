@@ -189,8 +189,8 @@ jobs:
                 '### Downloads',
                 '- **`NUP_Extractor.exe`** — Portable standalone Windows x64 executable (recommended)',
                 '- **`NUP_Extractor-windows-x64.zip`** — Windows x64 archive containing `NUP_Extractor.exe`, `README.md`, and `LICENSE`',
-                '- **`NUP_Extractor-linux-x64`** — Standalone Linux x64 binary',
-                "- **`NUP_Extractor-$releaseTag-linux-x64.zip`** — Linux x64 archive",
+                '- **`NUP-Linux-x64`** — Standalone Linux x64 binary',
+                "- **`NUP-Linux-$releaseTag-x64.zip`** — Linux x64 archive",
                 '- **`SHA256SUMS.txt`** — SHA-256 checksums for all release assets'
             )
             if ($prevTag -and $env:GITHUB_REPOSITORY) {
@@ -249,22 +249,22 @@ jobs:
     - name: Package Linux Release Assets
       run: |
         mkdir -p release_assets
-        cp target/release/NUP_Extractor release_assets/NUP_Extractor-linux-x64
-        chmod +x release_assets/NUP_Extractor-linux-x64
-        (cd target/release && zip -9 ../../release_assets/NUP_Extractor-${{ needs.build-and-release.outputs.release_tag }}-linux-x64.zip NUP_Extractor)
+        cp target/release/NUP_Extractor release_assets/NUP-Linux-x64
+        chmod +x release_assets/NUP-Linux-x64
+        (cd target/release && zip -9 ../../release_assets/NUP-Linux-${{ needs.build-and-release.outputs.release_tag }}-x64.zip NUP_Extractor)
 
     - name: Update SHA256SUMS with Linux Assets
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         gh release download "${{ needs.build-and-release.outputs.release_tag }}" -p "SHA256SUMS.txt" -D release_assets
-        (cd release_assets && sha256sum NUP_Extractor-linux-x64 "NUP_Extractor-${{ needs.build-and-release.outputs.release_tag }}-linux-x64.zip" >> SHA256SUMS.txt)
+        (cd release_assets && sha256sum NUP-Linux-x64 "NUP-Linux-${{ needs.build-and-release.outputs.release_tag }}-x64.zip" >> SHA256SUMS.txt)
 
     - name: Attach Linux Assets to GitHub Release
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ needs.build-and-release.outputs.release_tag }}
         files: |
-          release_assets/NUP_Extractor-linux-x64
-          release_assets/NUP_Extractor-${{ needs.build-and-release.outputs.release_tag }}-linux-x64.zip
+          release_assets/NUP-Linux-x64
+          release_assets/NUP-Linux-${{ needs.build-and-release.outputs.release_tag }}-x64.zip
           release_assets/SHA256SUMS.txt

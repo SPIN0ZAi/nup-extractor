@@ -9,7 +9,7 @@ license=('MIT')
 depends=('gtk3' 'webkit2gtk-4.1')
 provides=('nup-extractor')
 conflicts=('nup-extractor')
-source=("NUP_Extractor-v${pkgver}-linux-x64.zip::https://github.com/SPIN0ZAi/nup-extractor/releases/download/v${pkgver}/NUP_Extractor-v${pkgver}-linux-x64.zip"
+source=("NUP-Linux-v${pkgver}-x64.zip::https://github.com/SPIN0ZAi/nup-extractor/releases/download/v${pkgver}/NUP-Linux-v${pkgver}-x64.zip"
         "LICENSE-${pkgver}::https://raw.githubusercontent.com/SPIN0ZAi/nup-extractor/v${pkgver}/LICENSE")
 sha256sums=('e354c44856a93879762180b9be1e1b2b256e8eaa48f357a1735f937ee6510c8f'
             'SKIP')
